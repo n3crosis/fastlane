@@ -58,6 +58,14 @@ describe 'Modern app pricing requests' do
     expect(request).to have_been_requested.once
   end
 
+  it 'rejects a dated change without the previous price point before making a request' do
+    request = stub_request(:post, "#{hostname}v1/appPriceSchedules")
+    expect do
+      client.post_app_price_schedule(app_id: 'app-id', base_territory_id: 'USA', price_point_id: 'paid-point', end_date: '2026-01-25')
+    end.to raise_error(ArgumentError, /previous_price_point_id/)
+    expect(request).not_to have_been_requested
+  end
+
   it 'references unchanged prices and includes the new immediate price' do
     request = stub_request(:post, "#{hostname}v1/appPriceSchedules").with do |req|
       body = JSON.parse(req.body)

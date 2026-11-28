@@ -171,6 +171,61 @@ describe Deliver::UploadPriceTier do
     end
   end
 
+  context 'with pricing dates' do
+    let(:prices) { [price('history', free, end_date: '2026-01-01'), price('active', free, start_date: '2026-01-01'), price('override', paid, territory: canada)] }
+
+    it 'schedules a temporary price and restores the previous price without replacing unrelated prices' do
+      client = Spaceship::ConnectAPI::Tunes::Client.new(token: double('token', text: 'token', expired?: false, in_house: false))
+      allow(Spaceship::ConnectAPI::AppPriceSchedule).to receive(:create).and_wrap_original do |method, **args|
+        method.call(client: client, **args)
+      end
+      request = stub_request(:post, 'https://api.appstoreconnect.apple.com/v1/appPriceSchedules').with do |req|
+        body = JSON.parse(req.body)
+        ids = body.dig('data', 'relationships', 'manualPrices', 'data').map { |entry| entry['id'] }
+        intervals = body.fetch('included').map do |entry|
+          [entry['id'], entry.dig('relationships', 'appPricePoint', 'data', 'id'), entry.dig('attributes', 'startDate'), entry.dig('attributes', 'endDate')]
+        end
+        ids == ['history', 'override', '${previous-price-before}', '${new-price}', '${previous-price-after}'] &&
+          intervals == [
+            ['${previous-price-before}', free.id, '2026-01-01', '2026-01-20'],
+            ['${new-price}', paid.id, '2026-01-20', '2026-01-25'],
+            ['${previous-price-after}', free.id, '2026-01-25', nil]
+          ]
+      end.to_return(status: 201, body: { data: { type: 'appPriceSchedules', id: 'schedule-id' } }.to_json, headers: { 'Content-Type' => 'application/json' })
+
+      uploader.upload(price: '0.99', price_start_date: '2026-01-20', price_end_date: '2026-01-25')
+      expect(request).to have_been_requested.once
+    end
+
+    it 'rejects a date that has already started in any storefront before reading the schedule' do
+      expect(app).not_to receive(:fetch_app_price_schedule)
+      expect do
+        uploader.upload(price: '0.99', price_start_date: '2026-01-11')
+      end.to raise_error(FastlaneCore::Interface::FastlaneError, /future in every storefront/)
+    end
+
+    it 'only treats a matching temporary price as unchanged if it restores the previous price' do
+      prices[1].end_date = '2026-01-20'
+      prices << price('scheduled', paid, start_date: '2026-01-20', end_date: '2026-01-25')
+      prices << price('restoration', paid, start_date: '2026-01-25')
+      options = { price: '0.99', price_start_date: '2026-01-20', price_end_date: '2026-01-25' }
+      expect(Spaceship::ConnectAPI::AppPriceSchedule).not_to receive(:create)
+
+      expect { uploader.upload(options) }.to raise_error(FastlaneCore::Interface::FastlaneError, /scheduled price change/)
+      prices[-1].app_price_point = free
+      expect { uploader.upload(options) }.not_to raise_error
+    end
+
+    it 'does not overwrite an existing scheduled price' do
+      prices[1].end_date = '2026-02-01'
+      prices << price('scheduled', paid, start_date: '2026-02-01')
+      expect(Spaceship::ConnectAPI::AppPriceSchedule).not_to receive(:create)
+      expect do
+        uploader.upload(price: '0.99', price_start_date: '2026-01-20')
+      end.to raise_error(FastlaneCore::Interface::FastlaneError, /scheduled price change/)
+    end
+  end
+
   context 'near a scheduled price boundary across timezones' do
     let(:prices) { [price('current', free, end_date: '2026-01-10'), price('upcoming', paid, start_date: '2026-01-10')] }
 

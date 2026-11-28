@@ -19,17 +19,26 @@ module Deliver
       end
       selectors = [:price_tier, :price, :price_point_id].select { |key| options[key] }
       UI.user_error!("#{selectors.join(' and ')} cannot be used together") if selectors.size > 1
+      start_date = options[:price_start_date]
+      end_date = options[:price_end_date]
+      dated = start_date || end_date
       if selectors.empty?
+        UI.user_error!("Pricing dates require price_tier: 0, price, or price_point_id") if dated
         UI.user_error!("price_base_territory requires price_tier: 0, price, or price_point_id") if options[:price_base_territory]
         return
       end
+      validate_dates!(start_date, end_date) if dated
       app = Deliver.cache[:app]
       base, prices = read_schedule(app)
       territory_id = base_territory_id(options, base, prices)
       point = price_point(app, options, territory_id)
       base_prices = prices.select { |price| price.territory.id == territory_id }
       current = current_price(base_prices)
-      if current && current.app_price_point.id == point.id
+      if dated && current.nil?
+        UI.user_error!("Set an initial price before scheduling a change")
+      end
+
+      if unchanged?(base_prices, current, point.id, start_date, end_date)
         UI.success("App price unchanged (price point #{point.id})")
         return
       end
@@ -46,8 +55,17 @@ module Deliver
         unless schedule_snapshot(*read_schedule(app)) == before
           UI.user_error!("The app price schedule changed during the upload. Check App Store Connect before retrying")
         end
+        validate_dates!(start_date, end_date) if dated
+        schedule_options = if dated
+                             {
+                               start_date: start_date, end_date: end_date,
+                               previous_price_point_id: current.app_price_point.id, previous_start_date: current.start_date
+                             }
+                           else
+                             {}
+                           end
         Spaceship::ConnectAPI::AppPriceSchedule.create(
-          app_id: app.id, base_territory_id: territory_id, price_point_id: point.id, preserved_price_ids: preserved
+          app_id: app.id, base_territory_id: territory_id, price_point_id: point.id, preserved_price_ids: preserved, **schedule_options
         )
         UI.success("Successfully updated the app price schedule")
       end
@@ -90,6 +108,34 @@ module Deliver
         return matches.first unless matches.empty?
       end
       UI.user_error!("No matching price point for #{options[:price_point_id] || options[:price] || '0'} exists for this app in #{territory_id}")
+    end
+
+    def unchanged?(prices, current, point_id, start_date, end_date)
+      return false unless current
+      return current.app_price_point.id == point_id unless start_date || end_date
+      return true if current.app_price_point.id == point_id && current.end_date.nil?
+
+      # An already-active temporary price doesn't tell us what price preceded it.
+      return false unless start_date && current.end_date == start_date
+
+      upcoming = prices.select { |price| price.start_date && price.start_date >= start_date }.sort_by(&:start_date)
+      return false unless upcoming.size == (end_date ? 2 : 1)
+
+      change, restoration = upcoming
+      return false unless change.start_date == start_date && change.end_date == end_date && change.app_price_point.id == point_id
+      return true unless end_date
+
+      return restoration.start_date == end_date && restoration.end_date.nil? && restoration.app_price_point.id == current.app_price_point.id
+    end
+
+    def validate_dates!(start_date, end_date)
+      latest = Time.now.getlocal("+14:00").to_date.iso8601
+      if start_date && start_date <= latest
+        UI.user_error!("price_start_date must be in the future in every storefront; omit it to start immediately")
+      end
+      if end_date && end_date <= (start_date || latest)
+        UI.user_error!("price_end_date must be after the start date")
+      end
     end
 
     def current_price(base_prices)

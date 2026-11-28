@@ -19,10 +19,10 @@ module Spaceship
         return "appPriceSchedules"
       end
 
-      def self.create(client: nil, app_id:, base_territory_id:, price_point_id:, preserved_price_ids: [])
+      def self.create(client: nil, app_id:, base_territory_id:, price_point_id:, preserved_price_ids: [], **schedule)
         client ||= Spaceship::ConnectAPI
         return client.post_app_price_schedule(
-          app_id: app_id, base_territory_id: base_territory_id, price_point_id: price_point_id, preserved_price_ids: preserved_price_ids
+          app_id: app_id, base_territory_id: base_territory_id, price_point_id: price_point_id, preserved_price_ids: preserved_price_ids, **schedule
         ).to_models.first
       end
 

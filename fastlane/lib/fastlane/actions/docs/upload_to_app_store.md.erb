@@ -216,7 +216,9 @@ If set to `true`, no HTML report will be generated before the actual upload. You
 
 ##### App pricing
 
-Use one pricing option per upload. Set `price_tier: 0` for free, or pass a decimal string such as `price: "0.99"` for US$0.99 when the base territory is USA. Nonzero legacy tiers are unsupported. The change takes effect immediately. Existing country overrides are retained. Manage changes to a scheduled base price in App Store Connect.
+Use one pricing option per upload. Set `price_tier: 0` for free, or pass a decimal string such as `price: "0.99"` for US$0.99 when the base territory is USA. Nonzero legacy tiers are unsupported. The change takes effect immediately by default. Existing country overrides are retained.
+
+After setting an initial price, pass `price_start_date` to schedule a future change, or omit it to start immediately. Set `price_end_date` to restore the previous price on that date. Both dates use `YYYY-MM-DD` and must still be in the future in every storefront. Fastlane won’t overwrite an existing scheduled base price; manage those changes in App Store Connect.
 
 Pricing uses the app's existing base territory. For initial pricing, `price_base_territory` selects the base territory and defaults to USA when Apple supplies none. Storefront availability is configured separately.
 

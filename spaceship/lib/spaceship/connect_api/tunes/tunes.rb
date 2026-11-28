@@ -471,15 +471,25 @@ module Spaceship
           tunes_request_client.get("#{Version::V1}/appPriceSchedules/#{app_price_schedule_id}/manualPrices", params)
         end
 
-        def post_app_price_schedule(app_id:, base_territory_id:, price_point_id:, preserved_price_ids: [])
-          new_price = {
-            type: "appPrices",
-            id: "${new-price}",
-            attributes: { startDate: nil, endDate: nil },
-            relationships: { appPricePoint: { data: { type: "appPricePoints", id: price_point_id } } }
-          }
+        def post_app_price_schedule(app_id:, base_territory_id:, price_point_id:, preserved_price_ids: [], start_date: nil, end_date: nil, previous_price_point_id: nil, previous_start_date: nil)
+          if (start_date || end_date) && previous_price_point_id.to_s.empty?
+            raise ArgumentError, "previous_price_point_id is required for a dated app price change"
+          end
+
+          intervals = []
+          intervals << ["${previous-price-before}", previous_price_point_id, previous_start_date, start_date] if start_date
+          intervals << ["${new-price}", price_point_id, start_date, end_date]
+          intervals << ["${previous-price-after}", previous_price_point_id, end_date, nil] if end_date
+          included = intervals.map do |id, point, starts, ends|
+            {
+              type: "appPrices",
+              id: id,
+              attributes: { startDate: starts, endDate: ends },
+              relationships: { appPricePoint: { data: { type: "appPricePoints", id: point } } }
+            }
+          end
           prices = preserved_price_ids.map { |id| { type: "appPrices", id: id } }
-          prices << { type: "appPrices", id: new_price[:id] }
+          prices += included.map { |price| { type: "appPrices", id: price[:id] } }
           body = {
             data: {
               type: "appPriceSchedules",
@@ -489,7 +499,7 @@ module Spaceship
                 manualPrices: { data: prices }
               }
             },
-            included: [new_price]
+            included: included
           }
           tunes_request_client.post("#{Version::V1}/appPriceSchedules", body, tries: 1)
         end

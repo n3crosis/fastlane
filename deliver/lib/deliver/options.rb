@@ -1,5 +1,6 @@
 require 'fastlane_core/configuration/config_item'
 require 'credentials_manager/appfile_config'
+require 'date'
 
 require_relative 'module'
 
@@ -534,7 +535,7 @@ module Deliver
                                      end),
         FastlaneCore::ConfigItem.new(key: :price,
                                      env_name: "DELIVER_PRICE",
-                                     description: "Immediate customer price as a decimal string in the base territory's currency, such as '0.99' for USA",
+                                     description: "Customer price as a decimal string in the base territory's currency, such as '0.99' for USA",
                                      type: String,
                                      conflicting_options: [:price_tier, :price_point_id],
                                      optional: true,
@@ -557,8 +558,21 @@ module Deliver
                                      optional: true,
                                      verify_block: proc do |value|
                                        UI.user_error!("price_base_territory must be a three-letter territory ID, such as USA") unless value.match?(/\A[A-Z]{3}\z/)
-                                     end)
+                                     end),
+        price_date_option(:price_start_date, "Future price start date (YYYY-MM-DD). Omit to start immediately"),
+        price_date_option(:price_end_date, "Future date to restore the previous price (YYYY-MM-DD)")
       ]
+    end
+
+    def self.price_date_option(key, description)
+      FastlaneCore::ConfigItem.new(key: key, env_name: "DELIVER_#{key.to_s.upcase}", description: description, type: String, optional: true, verify_block: proc do |value|
+        begin
+          valid = value.match?(/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/) && Date.iso8601(value)
+        rescue ArgumentError
+          valid = false
+        end
+        UI.user_error!("#{key} must be a valid date in YYYY-MM-DD format") unless valid
+      end)
     end
   end
   # rubocop:enable Metrics/ClassLength
