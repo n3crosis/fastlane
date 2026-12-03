@@ -15,6 +15,21 @@ describe 'App availability requests' do
     expect(availability.available_in_new_territories).to be(false)
   end
 
+  it 'recognizes a missing availability resource when the error wording changes' do
+    error = { code: 'NOT_FOUND', detail: "No resource of type 'appAvailabilities' with id 'app-id' was found for this app." }
+    stub_request(:get, "#{hostname}v1/apps/app-id/appAvailabilityV2").to_return(json_response(404, { errors: [error] }))
+    expect(client.get_app_availability_v2(app_id: 'app-id')).to be_nil
+  end
+
+  it 'rejects a not-found error that does not identify the missing availability resource' do
+    [nil, "No resource of type 'appAvailabilities' with id 'another-id'",
+     "There is no resource of type 'apps' with id 'app-id' for the requested resource of type 'appAvailabilities' with id 'app-id'"].each do |detail|
+      error = { code: 'NOT_FOUND', detail: detail }
+      stub_request(:get, "#{hostname}v1/apps/app-id/appAvailabilityV2").to_return(json_response(404, { errors: [error] }))
+      expect { client.get_app_availability_v2(app_id: 'app-id') }.to raise_error(Spaceship::UnexpectedResponse, /Could not read app availability/)
+    end
+  end
+
   it 'requests storefronts by availability record ID and includes the territory' do
     request = stub_request(:get, "#{hostname}v2/appAvailabilities/availability-id/territoryAvailabilities").
               with(query: { include: 'territory', limit: '200' }).to_return(json_response(200, { data: [] }))

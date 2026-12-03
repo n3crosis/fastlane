@@ -432,8 +432,10 @@ module Spaceship
           if response.status == 404 && body.kind_of?(Hash)
             errors = body["errors"]
             error = errors.first if errors.kind_of?(Array) && errors.size == 1
-            missing = "There is no resource of type 'appAvailabilities' with id '#{app_id}'"
-            return nil if error.kind_of?(Hash) && error["code"] == "NOT_FOUND" && [missing, "#{missing}."].include?(error["detail"])
+            if error.kind_of?(Hash) && error["code"] == "NOT_FOUND" && error["detail"].kind_of?(String)
+              missing = /\A(?:There is no|No|Missing) resource of type 'appAvailabilities' with id '#{Regexp.escape(app_id.to_s)}'/
+              return nil if error["detail"].match?(missing)
+            end
           end
 
           unless response.status == 200 && body.kind_of?(Hash) && body.key?("data") && !body["errors"] && !body["error"] && body["statusCode"] != "ERROR"
