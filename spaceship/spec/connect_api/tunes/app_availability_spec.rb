@@ -16,13 +16,19 @@ describe 'App availability requests' do
   end
 
   it 'recognizes a missing availability resource when the error wording changes' do
-    error = { code: 'NOT_FOUND', detail: "No resource of type 'appAvailabilities' with id 'app-id' was found for this app." }
-    stub_request(:get, "#{hostname}v1/apps/app-id/appAvailabilityV2").to_return(json_response(404, { errors: [error] }))
-    expect(client.get_app_availability_v2(app_id: 'app-id')).to be_nil
+    ["No resource of type 'appAvailabilities' with id 'app-id' was found for this app.",
+     "The resource of type 'appAvailabilities' with id 'app-id' was not found.",
+     "The appAvailabilities resource for app 'app-id' was not found."].each do |detail|
+      error = { code: 'NOT_FOUND', detail: detail }
+      stub_request(:get, "#{hostname}v1/apps/app-id/appAvailabilityV2").to_return(json_response(404, { errors: [error] }))
+      expect(client.get_app_availability_v2(app_id: 'app-id')).to be_nil
+    end
   end
 
   it 'rejects a not-found error that does not identify the missing availability resource' do
-    [nil, "No resource of type 'appAvailabilities' with id 'another-id'",
+    [nil, "The appAvailabilities resource for app 'other-app-id' was not found.",
+     "App not found while reading the appAvailabilities resource for app 'app-id'.",
+     "No resource of type 'appAvailabilities' with id 'app-id' could be read because the app was missing.",
      "There is no resource of type 'apps' with id 'app-id' for the requested resource of type 'appAvailabilities' with id 'app-id'"].each do |detail|
       error = { code: 'NOT_FOUND', detail: detail }
       stub_request(:get, "#{hostname}v1/apps/app-id/appAvailabilityV2").to_return(json_response(404, { errors: [error] }))

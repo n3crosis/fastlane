@@ -432,9 +432,11 @@ module Spaceship
           if response.status == 404 && body.kind_of?(Hash)
             errors = body["errors"]
             error = errors.first if errors.kind_of?(Array) && errors.size == 1
-            if error.kind_of?(Hash) && error["code"] == "NOT_FOUND" && error["detail"].kind_of?(String)
-              missing = /\A(?:There is no|No|Missing) resource of type 'appAvailabilities' with id '#{Regexp.escape(app_id.to_s)}'/
-              return nil if error["detail"].match?(missing)
+            detail = error["detail"] if error.kind_of?(Hash) && error["code"] == "NOT_FOUND"
+            if detail.kind_of?(String)
+              resource = /(?:resource of type 'appAvailabilities' with id|appAvailabilities resource for app) '#{Regexp.escape(app_id.to_s)}'/
+              return nil if detail.match?(/\A(?:There is )?[Nn]o #{resource}(?: was found(?: for this app)?)?\.?\z/) ||
+                            detail.match?(/\A(?:[Mm]issing #{resource}|(?:The )?#{resource} (?:was )?not found)\.?\z/)
             end
           end
 
