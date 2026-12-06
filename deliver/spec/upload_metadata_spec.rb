@@ -160,6 +160,32 @@ describe Deliver::UploadMetadata do
         uploader.send("review_attachment_file", version)
       end
     end
+
+    context "when review details are absent" do
+      context "with an empty app_review_attachment_file" do
+        let(:options) { { app_review_attachment_file: "" } }
+
+        it "succeeds without creating review details" do
+          expect(version).to receive(:fetch_app_store_review_detail).and_return(nil)
+          expect(version).not_to receive(:create_app_store_review_detail)
+
+          uploader.send("review_attachment_file", version)
+        end
+      end
+
+      context "with app_review_attachment_file" do
+        let(:options) { { app_review_attachment_file: attachment_path } }
+
+        it "explains missing review information when an attachment is requested" do
+          expect(version).to receive(:fetch_app_store_review_detail).and_return(nil)
+          expect(version).not_to receive(:create_app_store_review_detail)
+
+          expect { uploader.send("review_attachment_file", version) }.to raise_error(
+            FastlaneCore::Interface::FastlaneError, /Set `app_review_information`/
+          )
+        end
+      end
+    end
   end
 
   describe "#review_information" do
@@ -167,6 +193,36 @@ describe Deliver::UploadMetadata do
     let(:version) { double("version") }
     let(:app_store_review_detail) { double("app_store_review_detail") }
     let(:uploader) { Deliver::UploadMetadata.new(options) }
+
+    context "when fetching review details fails" do
+      let(:app_review_information) { { notes: "Review notes" } }
+
+      it "does not replace an authorization failure with a create request" do
+        error = Spaceship::UnauthorizedAccessError.new("Request failed")
+        expect(version).to receive(:fetch_app_store_review_detail).and_raise(error)
+        expect(version).not_to receive(:create_app_store_review_detail)
+
+        expect { uploader.send("review_information", version) }.to raise_error { |raised| expect(raised).to equal(error) }
+      end
+    end
+
+    context "when review details are absent" do
+      let(:app_review_information) { { notes: "Review notes" } }
+
+      it "creates the supplied review information without logging a fetch error" do
+        real_version = Spaceship::ConnectAPI::AppStoreVersion.new("version-id", {})
+        empty_response = Spaceship::ConnectAPI::Response.new(body: { "data" => nil }, status: 200)
+        expect(Spaceship::ConnectAPI).to receive(:get_app_store_review_detail).with(
+          app_store_version_id: "version-id", includes: "appStoreReviewAttachments"
+        ).and_return(empty_response)
+        expect(FastlaneCore::UI).not_to receive(:error)
+        expect(real_version).to receive(:create_app_store_review_detail).with(attributes: {
+          "notes" => "Review notes", "demo_account_required" => false
+        })
+
+        uploader.send("review_information", real_version)
+      end
+    end
 
     context "with review_information" do
       let(:app_review_information) do
@@ -431,6 +487,24 @@ describe Deliver::UploadMetadata do
           # Review attachments are left untouched
           expect(uploader).to receive(:review_attachment_file).with(version).and_call_original
           expect(version).not_to(receive(:fetch_app_store_review_detail))
+
+          uploader.upload
+        end
+
+        it "continues uploading metadata when clearing review attachments and review details are absent" do
+          options[:platform] = "ios"
+          options[:metadata_path] = metadata_path
+          options[:copyright] = "Example"
+          options[:app_review_attachment_file] = ""
+          options[:version_check_wait_retry_limit] = 5
+
+          allow(uploader).to receive(:review_information).and_call_original
+          allow(uploader).to receive(:review_attachment_file).and_call_original
+          expect(version).to receive(:fetch_app_store_review_detail).and_return(nil)
+          expect(version).not_to receive(:create_app_store_review_detail)
+          expect(Spaceship::ConnectAPI).to receive(:get_app_store_versions).and_return(app_store_versions)
+          expect(version).to receive(:update).with(attributes: { "copyright" => "Example" })
+          expect(app_info).to receive(:update_categories).with(category_id_map: {})
 
           uploader.upload
         end

@@ -127,11 +127,7 @@ module Deliver
       end
 
       # Review information
-      app_store_review_detail = begin
-                                  version.fetch_app_store_review_detail
-                                rescue
-                                  nil
-                                end # errors if doesn't exist
+      app_store_review_detail = version.fetch_app_store_review_detail
       UploadMetadata::REVIEW_INFORMATION_VALUES.each do |file_key, attribute_name|
         if app_store_review_detail
           content = app_store_review_detail.send(attribute_name) || ""
