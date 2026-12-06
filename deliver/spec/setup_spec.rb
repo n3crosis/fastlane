@@ -93,6 +93,27 @@ describe Deliver do
           end
         end
 
+        it 'writes empty review information files when review details are absent' do
+          allow(version).to receive(:fetch_app_store_review_detail).and_return(nil)
+
+          setup.generate_metadata_files(app, version, tempdir, { use_live_version: true })
+
+          Deliver::UploadMetadata::REVIEW_INFORMATION_VALUES.each_key do |file_key|
+            path = File.join(tempdir, Deliver::UploadMetadata::REVIEW_INFORMATION_DIR, "#{file_key}.txt")
+            expect(File.exist?(path)).to be_truthy, " for #{path}"
+            expect(File.read(path)).to eq("\n")
+          end
+        end
+
+        it 'propagates errors when fetching review details fails' do
+          error = Spaceship::UnauthorizedAccessError.new("Request failed")
+          expect(version).to receive(:fetch_app_store_review_detail).and_raise(error)
+
+          expect do
+            setup.generate_metadata_files(app, version, tempdir, { use_live_version: true })
+          end.to raise_error { |raised| expect(raised).to equal(error) }
+        end
+
         after do
           FileUtils.remove_entry_secure(tempdir)
         end
