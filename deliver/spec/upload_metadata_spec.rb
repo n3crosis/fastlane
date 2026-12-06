@@ -76,6 +76,29 @@ describe Deliver::UploadMetadata do
 
       uploader.send("app_rating", nil)
     end
+
+    it "uploads the example age rating config including API 4.5-4.6.1 attributes" do
+      example_config_path = File.expand_path("../assets/example_rating_config.json", __dir__)
+      uploader = Deliver::UploadMetadata.new({ app_rating_config_path: example_config_path })
+      app_info = double("app_info")
+      age_rating_declaration = Spaceship::ConnectAPI::AgeRatingDeclaration.new("declaration-id", {})
+
+      expect(app_info).to receive(:fetch_age_rating_declaration).and_return(age_rating_declaration)
+      expect(FastlaneCore::UI).not_to receive(:deprecated)
+      expect(Spaceship::ConnectAPI).to receive(:patch_age_rating_declaration) do |args|
+        expect(args[:age_rating_declaration_id]).to eq("declaration-id")
+        expect(args[:attributes]).to include(
+          datingAndRelationships: false,
+          sharedLocation: false,
+          gracRatingClassificationNumber: nil,
+          koreaAgeRatingOverride: "NONE"
+        )
+        expected_keys = Spaceship::ConnectAPI::AgeRatingDeclaration.reverse_attr_map.values - ["gamblingAndContests"]
+        expect(args[:attributes].keys.map(&:to_s)).to match_array(expected_keys)
+      end
+
+      uploader.send("app_rating", app_info)
+    end
   end
 
   describe "#routing_app_coverage_file" do
